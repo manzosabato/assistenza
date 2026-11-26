@@ -1,0 +1,655 @@
+<?php
+/**
+ * twilio_webhook.php - BOT AUTOMATICO WhatsApp con TWILIO per assistenza.db
+ * VERSIONE TWILIO - funziona subito, senza Meta Dashboard
+ * Numero configurato: +39 335 593 9716 (393355939716)
+ * 
+ * SETUP TWILIO (2 minuti):
+ * 1. Vai su twilio.com > Console > Messaging > Try it out > WhatsApp Sandbox
+ * 2. Ti dà un numero sandbox es: +14155238886 e un codice join es: join abcd-efgh
+ * 3. Dal tuo WhatsApp +39 335 593 9716 invia al numero Twilio: join abcd-efgh
+ * 4. In Twilio Console > WhatsApp Sandbox Settings > WHEN A MESSAGE COMES IN: 
+ *    inserisci: https://softlinesrl.cloud/cloud/twilio_webhook.php
+ * 5. Metodo POST
+ * 6. Salva
+ * 7. Prova: manda "ultimi 5 interventi" al numero sandbox Twilio
+ */
+
+error_reporting(0);
+ini_set('display_errors', 0);
+ini_set('html_errors', 0);
+ini_set('display_startup_errors', 0);
+ob_start();
+
+require_once __DIR__ . '/db.php';
+
+define('TWILIO_BUSINESS_NUMBER', '393355939716');
+define('TWILIO_LOG_FILE', __DIR__ . '/twilio_log.txt');
+
+// === FUNZIONI COPIATE DA CHATBOX.PHP (ULTIMATE ESTESA FIX no such column) ===
+function formatData($iso){ if(empty($iso)) return 'N/D'; try{ $dt=new DateTime($iso); return $dt->format('d/m/Y H:i'); }catch(Exception $e){ return $iso; } }
+function formatDataSolo($iso){ if(empty($iso)) return 'N/D'; try{ $dt=new DateTime($iso); return $dt->format('d/m/Y'); }catch(Exception $e){ return $iso; } }
+function calcola_secondi_lavorativi($a,$b){
+    if(empty($a)||empty($b)) return 0;
+    try{ $s=new DateTime($a); $e=new DateTime($b);}catch(Exception $ex){return 0;}
+    if($e<=$s) return 0;
+    $tot=0; $g=clone $s; $g->setTime(0,0,0); $fg=clone $e; $fg->setTime(0,0,0);
+    $fasce=[[9,0,13,0],[15,0,19,0]];
+    while($g<=$fg){ $dow=(int)$g->format('N'); if($dow>=1&&$dow<=5){ foreach($fasce as $f){ $iF=clone $g; $iF->setTime($f[0],$f[1],0); $fF=clone $g; $fF->setTime($f[2],$f[3],0); $oI=$s>$iF?$s:$iF; $oF=$e<$fF?$e:$fF; if($oF>$oI) $tot+=$oF->getTimestamp()-$oI->getTimestamp(); } } $g->modify('+1 day'); }
+    return $tot;
+}
+function format_ore($sec){ $h=$sec/3600; if($h<0.01) return 'meno di 1 min'; $tm=(int)round($h*60); $g=intdiv($tm,480); $r=$tm%480; $hh=intdiv($r,60); $m=$r%60; $p=[]; if($g>0)$p[]=$g.'g'; if($hh>0)$p[]=$hh.'h'; if($m>0&&$g==0)$p[]=$m.'m'; return implode(' ',$p).' lav.'; }
+function formatRowsTabella($rows){
+    foreach($rows as &$r){
+        if(isset($r['data_intervento'])) $r['data_intervento']=formatData($r['data_intervento']);
+        if(isset($r['data_chiusura'])) $r['data_chiusura']=formatData($r['data_chiusura']);
+        if(isset($r['data_installazione'])) $r['data_installazione']=formatDataSolo($r['data_installazione']);
+        if(isset($r['data_revisione'])) $r['data_revisione']=formatDataSolo($r['data_revisione']);
+        if(isset($r['garanzia'])) $r['garanzia']=formatDataSolo($r['garanzia']);
+        if(isset($r['created_at'])) $r['created_at']=formatData($r['created_at']);
+        if(isset($r['updated_at'])) $r['updated_at']=formatData($r['updated_at']);
+        if(isset($r['descrizione']) && mb_strlen($r['descrizione'])>80) $r['descrizione']=mb_substr($r['descrizione'],0,80).'...';
+        if(isset($r['note']) && mb_strlen($r['note'])>100) $r['note']=mb_substr($r['note'],0,100).'...';
+        if(isset($r['indirizzo']) && mb_strlen($r['indirizzo'])>50) $r['indirizzo']=mb_substr($r['indirizzo'],0,50).'...';
+    }
+    return $rows;
+}
+function parsePeriodo($testo){
+    $testo = mb_strtolower($testo,'UTF-8'); $oggi = new DateTime(); $data_da = null; $data_a = null; $label = null;
+    $mesi = ['gennaio'=>1,'febbraio'=>2,'marzo'=>3,'aprile'=>4,'maggio'=>5,'giugno'=>6,'luglio'=>7,'agosto'=>8,'settembre'=>9,'ottobre'=>10,'novembre'=>11,'dicembre'=>12];
+    if(strpos($testo,'oggi')!==false){ $data_da=$oggi->format('Y-m-d'); $data_a=$oggi->format('Y-m-d'); $label='oggi '. $oggi->format('d/m/Y'); }
+    elseif(strpos($testo,'ieri')!==false){ $ieri=clone $oggi; $ieri->modify('-1 day'); $data_da=$ieri->format('Y-m-d'); $data_a=$ieri->format('Y-m-d'); $label='ieri '.$ieri->format('d/m/Y'); }
+    elseif(strpos($testo,'questa settimana')!==false){ $lun=clone $oggi; $lun->modify('monday this week'); $dom=clone $lun; $dom->modify('+6 days'); $data_da=$lun->format('Y-m-d'); $data_a=$dom->format('Y-m-d'); $label='questa settimana'; }
+    elseif(strpos($testo,'scorsa settimana')!==false || strpos($testo,'ultima settimana')!==false){ $lun=clone $oggi; $lun->modify('monday last week'); $dom=clone $lun; $dom->modify('+6 days'); $data_da=$lun->format('Y-m-d'); $data_a=$dom->format('Y-m-d'); $label='scorsa settimana'; }
+    elseif(strpos($testo,'questo mese')!==false){ $data_da=$oggi->format('Y-m-01'); $data_a=$oggi->format('Y-m-t'); $label='questo mese '. $oggi->format('m/Y'); }
+    elseif(strpos($testo,'scorso mese')!==false || strpos($testo,'ultimo mese')!==false){ $prev=clone $oggi; $prev->modify('first day of last month'); $data_da=$prev->format('Y-m-01'); $data_a=$prev->format('Y-m-t'); $label='scorso mese '.$prev->format('m/Y'); }
+    elseif(strpos($testo,'quest\'anno')!==false || strpos($testo,'questo anno')!==false){ $data_da=$oggi->format('Y-01-01'); $data_a=$oggi->format('Y-12-31'); $label='quest\'anno '.$oggi->format('Y'); }
+    elseif(strpos($testo,'anno scorso')!==false || strpos($testo,'scorso anno')!==false){ $y=(int)$oggi->format('Y')-1; $data_da="$y-01-01"; $data_a="$y-12-31"; $label="anno scorso $y"; }
+    else {
+        foreach($mesi as $nome=>$num){ if(preg_match('/\b'.$nome.'\s+(\d{4})\b/', $testo, $m)){ $y=(int)$m[1]; $data_da=sprintf('%04d-%02d-01',$y,$num); $data_a=date('Y-m-t',strtotime($data_da)); $label="$nome $y"; break; } }
+        if(!$data_da){ foreach($mesi as $nome=>$num){ if(preg_match('/\b'.$nome.'\b/', $testo)){ $y=(int)$oggi->format('Y'); if(preg_match('/\b(\d{4})\b/', $testo, $my)) $y=(int)$my[1]; $data_da=sprintf('%04d-%02d-01',$y,$num); $data_a=date('Y-m-t',strtotime($data_da)); $label="$nome $y"; break; } } }
+        if(!$data_da && preg_match('/\b(20\d{2})\b/', $testo, $m)){ $y=(int)$m[1]; $data_da="$y-01-01"; $data_a="$y-12-31"; $label="anno $y"; }
+        if(preg_match('/dal\s+(\d{1,2}\/\d{1,2}\/\d{4})\s+al\s+(\d{1,2}\/\d{1,2}\/\d{4})/', $testo, $m)){ $da = DateTime::createFromFormat('d/m/Y', $m[1]); $a = DateTime::createFromFormat('d/m/Y', $m[2]); if($da && $a){ $data_da=$da->format('Y-m-d'); $data_a=$a->format('Y-m-d'); $label='dal '.$da->format('d/m/Y').' al '.$a->format('d/m/Y'); } }
+        if(preg_match('/(\d{1,2}\/\d{1,2}\/\d{4})/', $testo, $m) && !$data_da){ $da = DateTime::createFromFormat('d/m/Y', $m[1]); if($da){ $data_da=$da->format('Y-m-d'); $data_a=$da->format('Y-m-d'); $label=$da->format('d/m/Y'); } }
+        if(preg_match('/ultimi\s+(\d+)\s+giorni/', $testo, $m)){ $gg=(int)$m[1]; $da=clone $oggi; $da->modify("-$gg days"); $data_da=$da->format('Y-m-d'); $data_a=$oggi->format('Y-m-d'); $label="ultimi $gg giorni"; }
+        if(preg_match('/ultimi\s+(\d+)\s+mesi/', $testo, $m)){ $mm=(int)$m[1]; $da=clone $oggi; $da->modify("-$mm months"); $data_da=$da->format('Y-m-d'); $data_a=$oggi->format('Y-m-d'); $label="ultimi $mm mesi"; }
+    }
+    return ['da'=>$data_da,'a'=>$data_a,'label'=>$label];
+}
+
+function parseFiltriEstesi($domanda_orig, $pdo){
+    $d = mb_strtolower($domanda_orig,'UTF-8');
+    $filtri = [
+        'cliente_id'=>null,'cliente_nome'=>null,
+        'cliente_codice'=>null,'cliente_piva'=>null,'cliente_cf'=>null,'cliente_email'=>null,'cliente_tel'=>null,'cliente_indirizzo'=>null,'cliente_cap'=>null,
+        'tecnico_id'=>null,'tecnico_nome'=>null,
+        'servizio_id'=>null,'servizio_nome'=>null,
+        'tipo_id'=>null,'tipo_nome'=>null,
+        'risolto'=>null,'da_fatturare'=>null,
+        'data_da'=>null,'data_a'=>null,'periodo_label'=>null,
+        'data_chiusura_da'=>null,'data_chiusura_a'=>null,
+        'costo_min'=>null,'costo_max'=>null,'ore_min'=>null,'ore_max'=>null,
+        'accettatore'=>null,'allegato'=>null,'note_contains'=>null,
+        'citta'=>null,'provincia'=>null,'cap'=>null,
+        'marca'=>null,'modello'=>null,'asset_codice'=>null,'asset_matricola'=>null,'asset_descrizione'=>null,'asset_note'=>null,'asset_link'=>null,
+        'garanzia_da'=>null,'garanzia_a'=>null,'garanzia_stato'=>null,
+        'install_da'=>null,'install_a'=>null,
+        'revisione_da'=>null,'revisione_a'=>null,'revisione_stato'=>null,
+        'appuntamento'=>null,
+        'articolo_codice'=>null,'articolo_descr'=>null,'articolo_costo_min'=>null,'articolo_costo_max'=>null,'articolo_listino_min'=>null,'articolo_listino_max'=>null,'articolo_iva'=>null,'articolo_iva_min'=>null,'articolo_iva_max'=>null,'articolo_um'=>null,
+        'senza_cliente'=>false,'senza_tecnico'=>false,'senza_allegato'=>false,'con_link'=>null,
+        'order_by'=>null,'order_dir'=>'DESC','limit'=>15,
+        'fulltext'=>null
+    ];
+
+    // Dizionari
+    $clienti_all = $pdo->query("SELECT id, ragione_sociale, citta, provincia FROM clienti WHERE ragione_sociale IS NOT NULL")->fetchAll();
+    $tecnici_all = $pdo->query("SELECT id, nome FROM tecnici")->fetchAll();
+    $servizi_all = $pdo->query("SELECT id, nome_servizio FROM servizi")->fetchAll();
+    $tipi_all = $pdo->query("SELECT id, tipo FROM tipi_intervento")->fetchAll();
+    $marche_all = $pdo->query("SELECT DISTINCT marca FROM asset WHERE marca IS NOT NULL AND marca!=''")->fetchAll(PDO::FETCH_COLUMN);
+    $modelli_all = $pdo->query("SELECT DISTINCT modello FROM asset WHERE modello IS NOT NULL AND modello!='' LIMIT 100")->fetchAll(PDO::FETCH_COLUMN);
+    $citta_all = $pdo->query("SELECT DISTINCT citta FROM clienti WHERE citta IS NOT NULL AND citta!=''")->fetchAll(PDO::FETCH_COLUMN);
+    $prov_all = $pdo->query("SELECT DISTINCT provincia FROM clienti WHERE provincia IS NOT NULL AND provincia!=''")->fetchAll(PDO::FETCH_COLUMN);
+    $um_all = $pdo->query("SELECT DISTINCT um FROM articoli WHERE um IS NOT NULL")->fetchAll(PDO::FETCH_COLUMN);
+
+    // Cliente - pattern esplicito
+    if(preg_match('/cliente\s+([a-z0-9\s\.\-\'&]+)/i', $domanda_orig, $m)){
+        $nome = trim($m[1]); $nome = preg_replace('/\s+(con|per|di|fatti|tecnico|servizio|tipo|aperti|chiusi|dal|al|costo|ore|marca|modello|garanzia|revisione|città|citta|provincia|cap|email|telefono|piva|iva|indirizzo|senza|con).*$/i','',$nome);
+        if(mb_strlen($nome)>=2){
+            $stmt=$pdo->prepare("SELECT id, ragione_sociale FROM clienti WHERE ragione_sociale LIKE :n LIMIT 1");
+            $stmt->execute([':n'=>"%$nome%"]);
+            $c=$stmt->fetch(); if($c){ $filtri['cliente_id']=$c['id']; $filtri['cliente_nome']=$c['ragione_sociale']; }
+        }
+    }
+    if(!$filtri['cliente_id']){
+        foreach($clienti_all as $c){
+            $nome = mb_strtolower($c['ragione_sociale'],'UTF-8');
+            if(mb_strlen($nome)>=4 && strpos($d,$nome)!==false){ $filtri['cliente_id']=$c['id']; $filtri['cliente_nome']=$c['ragione_sociale']; break; }
+            $parole = preg_split('/\s+/', $nome);
+            foreach($parole as $p){ if(mb_strlen($p)>=4 && strpos($d,$p)!==false){ $filtri['cliente_id']=$c['id']; $filtri['cliente_nome']=$c['ragione_sociale']; break 2; } }
+        }
+    }
+    // Codici cliente
+    if(preg_match('/codice cliente\s+([a-z0-9\-]+)/i', $domanda_orig, $m)){ $filtri['cliente_codice']=trim($m[1]); }
+    if(preg_match('/partita\s*iva\s*([a-z0-9]+)/i', $domanda_orig, $m)){ $filtri['cliente_piva']=trim($m[1]); }
+    if(preg_match('/piva\s+([a-z0-9]+)/i', $domanda_orig, $m)){ $filtri['cliente_piva']=trim($m[1]); }
+    if(preg_match('/codice fiscale\s+([a-z0-9]+)/i', $domanda_orig, $m)){ $filtri['cliente_cf']=trim($m[1]); }
+    if(preg_match('/email\s+([a-z0-9@\.\-_]+)/i', $domanda_orig, $m)){ $filtri['cliente_email']=trim($m[1]); }
+    if(preg_match('/telefono\s+([0-9\s\+\-]+)/i', $domanda_orig, $m)){ $filtri['cliente_tel']=trim($m[1]); }
+    if(preg_match('/indirizzo\s+([a-z0-9\s\.]+)/i', $domanda_orig, $m)){ $filtri['cliente_indirizzo']=trim($m[1]); }
+
+    // Tecnico
+    if(preg_match('/tecnico\s+([a-z0-9\s\.\-]+)/i', $domanda_orig, $m)){
+        $nome=trim($m[1]); $nome=preg_replace('/\s+(su|per|di|cliente|con|ha|fatti|servizio|tipo|aperti|chiusi).*$/i','',$nome);
+        $stmt=$pdo->prepare("SELECT id, nome FROM tecnici WHERE nome LIKE :n LIMIT 1"); $stmt->execute([':n'=>"%$nome%"]); $t=$stmt->fetch(); if($t){ $filtri['tecnico_id']=$t['id']; $filtri['tecnico_nome']=$t['nome']; }
+    }
+    if(!$filtri['tecnico_id']){
+        foreach($tecnici_all as $t){ if(strpos($d, mb_strtolower($t['nome'],'UTF-8'))!==false){ $filtri['tecnico_id']=$t['id']; $filtri['tecnico_nome']=$t['nome']; break; } }
+    }
+
+    // Servizio
+    if(preg_match('/servizio\s+([a-z0-9\s]+)/i', $domanda_orig, $m)){
+        $nome=trim($m[1]); $stmt=$pdo->prepare("SELECT id, nome_servizio FROM servizi WHERE nome_servizio LIKE :n LIMIT 1"); $stmt->execute([':n'=>"%$nome%"]); $s=$stmt->fetch(); if($s){ $filtri['servizio_id']=$s['id']; $filtri['servizio_nome']=$s['nome_servizio']; }
+    }
+    if(!$filtri['servizio_id']){
+        foreach($servizi_all as $s){ if(strpos($d, mb_strtolower($s['nome_servizio'],'UTF-8'))!==false){ $filtri['servizio_id']=$s['id']; $filtri['servizio_nome']=$s['nome_servizio']; break; } }
+    }
+
+    // Tipo
+    if(preg_match('/tipo\s+([a-z0-9\s]+)/i', $domanda_orig, $m)){
+        $nome=trim($m[1]); $stmt=$pdo->prepare("SELECT id, tipo FROM tipi_intervento WHERE tipo LIKE :n LIMIT 1"); $stmt->execute([':n'=>"%$nome%"]); $tp=$stmt->fetch(); if($tp){ $filtri['tipo_id']=$tp['id']; $filtri['tipo_nome']=$tp['tipo']; }
+    }
+    if(!$filtri['tipo_id']){
+        foreach($tipi_all as $tp){ if(strpos($d, mb_strtolower($tp['tipo'],'UTF-8'))!==false){ $filtri['tipo_id']=$tp['id']; $filtri['tipo_nome']=$tp['tipo']; break; } }
+    }
+
+    // Città / Provincia / CAP
+    if(preg_match('/citt[àa]\s+([a-z\s]+)/i', $domanda_orig, $m)){ $filtri['citta']=trim($m[1]); }
+    else { foreach($citta_all as $citta){ if($citta && strpos($d, mb_strtolower($citta,'UTF-8'))!==false){ $filtri['citta']=$citta; break; } } }
+    if(preg_match('/provincia\s+([a-z]{2})/i', $domanda_orig, $m)){ $filtri['provincia']=strtoupper(trim($m[1])); }
+    else { foreach($prov_all as $prov){ if($prov && strpos($d, mb_strtolower($prov,'UTF-8'))!==false){ $filtri['provincia']=$prov; break; } } }
+    if(preg_match('/cap\s+([0-9]{4,5})/i', $domanda_orig, $m)){ $filtri['cap']=trim($m[1]); }
+
+    // Asset
+    if(preg_match('/marca\s+([a-z0-9\s\-]+)/i', $domanda_orig, $m)){ $filtri['marca']=trim($m[1]); }
+    else { foreach($marche_all as $marca){ if($marca && strpos($d, mb_strtolower($marca,'UTF-8'))!==false){ $filtri['marca']=$marca; break; } } }
+    if(preg_match('/modello\s+([a-z0-9\s\-]+)/i', $domanda_orig, $m)){ $filtri['modello']=trim($m[1]); }
+    else { foreach($modelli_all as $mod){ if($mod && strpos($d, mb_strtolower($mod,'UTF-8'))!==false){ $filtri['modello']=$mod; break; } } }
+    if(preg_match('/matricola\s+([a-z0-9\-]+)/i', $domanda_orig, $m)){ $filtri['asset_matricola']=trim($m[1]); }
+    if(preg_match('/codice\s+asset\s+([a-z0-9\-]+)/i', $domanda_orig, $m)){ $filtri['asset_codice']=trim($m[1]); }
+    if(preg_match('/descrizione\s+asset\s+([a-z0-9\s]+)/i', $domanda_orig, $m)){ $filtri['asset_descrizione']=trim($m[1]); }
+    if(strpos($d,'garanzia scaduta')!==false){ $filtri['garanzia_stato']='scaduta'; $filtri['garanzia_a']=date('Y-m-d'); }
+    elseif(strpos($d,'garanzia in scadenza')!==false){ $filtri['garanzia_stato']='in_scadenza'; $filtri['garanzia_da']=date('Y-m-d'); $filtri['garanzia_a']=date('Y-m-d',strtotime('+30 days')); }
+    elseif(preg_match('/garanzia\s+entro\s+(\d+)\s+giorni/i', $domanda_orig, $m)){ $filtri['garanzia_stato']='entro_'.$m[1]; $filtri['garanzia_da']=date('Y-m-d'); $filtri['garanzia_a']=date('Y-m-d',strtotime('+'.$m[1].' days')); }
+    elseif(preg_match('/garanzia\s+dal\s+(\d{1,2}\/\d{1,2}\/\d{4})\s+al\s+(\d{1,2}\/\d{1,2}\/\d{4})/i', $domanda_orig, $m)){ $da=DateTime::createFromFormat('d/m/Y',$m[1]); $a=DateTime::createFromFormat('d/m/Y',$m[2]); if($da&&$a){ $filtri['garanzia_da']=$da->format('Y-m-d'); $filtri['garanzia_a']=$a->format('Y-m-d'); $filtri['garanzia_stato']='range'; } }
+    if(strpos($d,'revisione scaduta')!==false){ $filtri['revisione_stato']='scaduta'; }
+    elseif(strpos($d,'revisione in scadenza')!==false){ $filtri['revisione_stato']='in_scadenza'; }
+    if(strpos($d,'con appuntamento')!==false){ $filtri['appuntamento']=1; }
+    elseif(strpos($d,'senza appuntamento')!==false){ $filtri['appuntamento']=0; }
+    if(strpos($d,'con link')!==false){ $filtri['con_link']=1; }
+    elseif(strpos($d,'senza link')!==false){ $filtri['con_link']=0; }
+
+    // Interventi stato
+    if(strpos($d,'apert')!==false && strpos($d,'chius')===false){ $filtri['risolto']=0; }
+    elseif(strpos($d,'chius')!==false && strpos($d,'apert')===false){ $filtri['risolto']=1; }
+    if(strpos($d,'da fatturare')!==false){ $filtri['da_fatturare']=1; }
+    if(strpos($d,'senza cliente')!==false){ $filtri['senza_cliente']=true; }
+    if(strpos($d,'senza tecnico')!==false){ $filtri['senza_tecnico']=true; }
+
+    // Costo e ore
+    if(preg_match('/costo\s*(>|>=|<|<=|=)\s*(\d+(\.\d+)?)/i', $domanda_orig, $m)){ $op=$m[1]; $val=(float)$m[2]; if($op=='>'){ $filtri['costo_min']=$val+0.01; } elseif($op=='>='){ $filtri['costo_min']=$val; } elseif($op=='<'){ $filtri['costo_max']=$val-0.01; } elseif($op=='<='){ $filtri['costo_max']=$val; } elseif($op=='='){ $filtri['costo_min']=$val; $filtri['costo_max']=$val; } }
+    if(preg_match('/costo\s+tra\s+(\d+)\s+e\s+(\d+)/i', $domanda_orig, $m)){ $filtri['costo_min']=(float)$m[1]; $filtri['costo_max']=(float)$m[2]; }
+    if(preg_match('/costo\s+maggiore\s+di\s+(\d+)/i', $domanda_orig, $m)){ $filtri['costo_min']=(float)$m[1]+0.01; }
+    if(preg_match('/ore(?:_da_fatturare)?\s*(>|>=|<|<=|=)\s*(\d+(\.\d+)?)/i', $domanda_orig, $m)){ $op=$m[1]; $val=(float)$m[2]; if($op=='>'){ $filtri['ore_min']=$val+0.01; } elseif($op=='>='){ $filtri['ore_min']=$val; } elseif($op=='<'){ $filtri['ore_max']=$val-0.01; } elseif($op=='<='){ $filtri['ore_max']=$val; } elseif($op=='='){ $filtri['ore_min']=$val; $filtri['ore_max']=$val; } }
+    if(preg_match('/ore\s+tra\s+(\d+)\s+e\s+(\d+)/i', $domanda_orig, $m)){ $filtri['ore_min']=(float)$m[1]; $filtri['ore_max']=(float)$m[2]; }
+
+    // Accettatore e allegato
+    if(preg_match('/accettatore\s+([a-z0-9\s]+)/i', $domanda_orig, $m)){ $filtri['accettatore']=trim($m[1]); }
+    if(preg_match('/accettati?\s+da\s+([a-z0-9\s]+)/i', $domanda_orig, $m)){ $filtri['accettatore']=trim($m[1]); }
+    if(strpos($d,'con allegato')!==false || strpos($d,'ha allegato')!==false){ $filtri['allegato']=1; }
+    elseif(strpos($d,'senza allegato')!==false){ $filtri['allegato']=0; $filtri['senza_allegato']=true; }
+
+    // Note
+    if(preg_match('/note\s+(?:contiene|con)\s+[\'"]?([a-z0-9\s]+)[\'"]?/i', $domanda_orig, $m)){ $filtri['note_contains']=trim($m[1]); }
+    elseif(preg_match('/contiene\s+parola\s+([a-z0-9]+)/i', $domanda_orig, $m)){ $filtri['note_contains']=trim($m[1]); }
+    elseif(preg_match('/cerca\s+([a-z0-9]+)\s+nelle note/i', $domanda_orig, $m)){ $filtri['note_contains']=trim($m[1]); }
+    elseif(preg_match('/descrizione\s+contiene\s+([a-z0-9\s]+)/i', $domanda_orig, $m)){ $filtri['asset_descrizione']=trim($m[1]); }
+
+    // Articoli
+    if(preg_match('/articolo\s+([a-z0-9\-]+)/i', $domanda_orig, $m)){ $filtri['articolo_codice']=trim($m[1]); }
+    if(preg_match('/codice\s+articolo\s+([a-z0-9\-]+)/i', $domanda_orig, $m)){ $filtri['articolo_codice']=trim($m[1]); }
+    if(preg_match('/iva\s*(>|>=|<|<=|=)\s*(\d+)/i', $domanda_orig, $m)){ $op=$m[1]; $val=(int)$m[2]; if($op=='>'){ $filtri['articolo_iva_min']=$val+1; } elseif($op=='='){ $filtri['articolo_iva']=$val; } elseif($op=='<'){ $filtri['articolo_iva_max']=$val-1; } }
+    elseif(preg_match('/iva\s+(\d+)/i', $domanda_orig, $m)){ $filtri['articolo_iva']=(int)$m[1]; }
+    if(preg_match('/um\s+([a-z0-9]+)/i', $domanda_orig, $m)){ $filtri['articolo_um']=strtoupper(trim($m[1])); }
+    if(preg_match('/listino\s*(>|>=|<|<=|=)\s*(\d+)/i', $domanda_orig, $m)){ $op=$m[1]; $val=(float)$m[2]; if($op=='>'){ $filtri['articolo_listino_min']=$val+0.01; } elseif($op=='<'){ $filtri['articolo_listino_max']=$val-0.01; } elseif($op=='='){ $filtri['articolo_listino_min']=$val; $filtri['articolo_listino_max']=$val; } }
+    if(preg_match('/costo\s+articolo\s*(>|<)\s*(\d+)/i', $domanda_orig, $m)){ $op=$m[1]; $val=(float)$m[2]; if($op=='>'){ $filtri['articolo_costo_min']=$val+0.01; } else { $filtri['articolo_costo_max']=$val-0.01; } }
+
+    // Periodo
+    $periodo = parsePeriodo($domanda_orig);
+    if($periodo['da']){ $filtri['data_da']=$periodo['da']; $filtri['data_a']=$periodo['a']; $filtri['periodo_label']=$periodo['label']; }
+
+    // Data chiusura
+    if(preg_match('/chiusura\s+dal\s+(\d{1,2}\/\d{1,2}\/\d{4})\s+al\s+(\d{1,2}\/\d{1,2}\/\d{4})/i', $domanda_orig, $m)){ $da=DateTime::createFromFormat('d/m/Y',$m[1]); $a=DateTime::createFromFormat('d/m/Y',$m[2]); if($da&&$a){ $filtri['data_chiusura_da']=$da->format('Y-m-d'); $filtri['data_chiusura_a']=$a->format('Y-m-d'); } }
+
+    // Limite
+    if(preg_match('/ultimi\s+(\d+)/i', $domanda_orig, $m)){ $filtri['limit']=min((int)$m[1],100); }
+    if(preg_match('/primi\s+(\d+)/i', $domanda_orig, $m)){ $filtri['limit']=min((int)$m[1],100); }
+    if(preg_match('/top\s+(\d+)/i', $domanda_orig, $m)){ $filtri['limit']=min((int)$m[1],50); }
+
+    // Order by
+    if(strpos($d,'più costosi')!==false || strpos($d,'piu costosi')!==false){ $filtri['order_by']='costo'; $filtri['order_dir']='DESC'; }
+    elseif(strpos($d,'meno costosi')!==false){ $filtri['order_by']='costo'; $filtri['order_dir']='ASC'; }
+    elseif(strpos($d,'più recenti')!==false || strpos($d,'piu recenti')!==false){ $filtri['order_by']='data_intervento'; $filtri['order_dir']='DESC'; }
+    elseif(strpos($d,'più vecchi')!==false || strpos($d,'piu vecchi')!==false){ $filtri['order_by']='data_intervento'; $filtri['order_dir']='ASC'; }
+    elseif(strpos($d,'più ore')!==false){ $filtri['order_by']='ore_da_fatturare'; $filtri['order_dir']='DESC'; }
+
+    // Fulltext generico
+    if(preg_match('/cerca\s+["\'"]?([a-z0-9\s]{3,})["\'"]?\s+in tutto/i', $domanda_orig, $m)){ $filtri['fulltext']=trim($m[1]); }
+    elseif(preg_match('/cerca\s+([a-z0-9]{3,})\s+ovunque/i', $domanda_orig, $m)){ $filtri['fulltext']=trim($m[1]); }
+    elseif(preg_match('/cerca\s+([a-z0-9]{3,})/i', $domanda_orig, $m) && strpos($d,'articolo')===false && strpos($d,'cliente')===false && strpos($d,'asset')===false){ $filtri['fulltext']=trim($m[1]); }
+
+    return $filtri;
+}
+
+function rispondi($domanda, $pdo){
+    $domanda_orig = trim($domanda); $d = mb_strtolower($domanda_orig,'UTF-8');
+    if(strpos($d,'help')!==false || $d==='?' || strpos($d,'aiuto')!==false){ return ['tipo'=>'help','risposta'=>'Help','dati'=>[]]; }
+    $filtri = parseFiltriEstesi($domanda_orig, $pdo);
+
+    $filtriDesc=[];
+    if($filtri['cliente_nome']) $filtriDesc[]="Cliente: **{$filtri['cliente_nome']}**";
+    if($filtri['citta']) $filtriDesc[]="Città: **{$filtri['citta']}**";
+    if($filtri['provincia']) $filtriDesc[]="Prov: **{$filtri['provincia']}**";
+    if($filtri['tecnico_nome']) $filtriDesc[]="Tecnico: **{$filtri['tecnico_nome']}**";
+    if($filtri['servizio_nome']) $filtriDesc[]="Servizio: **{$filtri['servizio_nome']}**";
+    if($filtri['tipo_nome']) $filtriDesc[]="Tipo: **{$filtri['tipo_nome']}**";
+    if($filtri['marca']) $filtriDesc[]="Marca: **{$filtri['marca']}**";
+    if($filtri['modello']) $filtriDesc[]="Modello: **{$filtri['modello']}**";
+    if($filtri['risolto']===0) $filtriDesc[]="**Aperti**"; if($filtri['risolto']===1) $filtriDesc[]="**Chiusi**";
+    if($filtri['da_fatturare']) $filtriDesc[]="**Da fatturare**";
+    if($filtri['note_contains']) $filtriDesc[]="Note: **{$filtri['note_contains']}**";
+    if($filtri['garanzia_stato']) $filtriDesc[]="Garanzia: **{$filtri['garanzia_stato']}**";
+    if($filtri['periodo_label']) $filtriDesc[]="Periodo: **{$filtri['periodo_label']}**";
+    if($filtri['costo_min']!==null) $filtriDesc[]="Costo >= €{$filtri['costo_min']}";
+    if($filtri['costo_max']!==null) $filtriDesc[]="Costo <= €{$filtri['costo_max']}";
+    if($filtri['ore_min']!==null) $filtriDesc[]="Ore >= {$filtri['ore_min']}";
+    if($filtri['fulltext']) $filtriDesc[]="Ricerca: **{$filtri['fulltext']}**";
+    $filtriTxt = !empty($filtriDesc) ? "
+
+Filtri: ".implode(", ", $filtriDesc) : "";
+
+    // Saluti
+    if(preg_match('/\b(ciao|salve|buongiorno)\b/', $d) && mb_strlen($d)<25){
+        return ['tipo'=>'testo','risposta'=>"Ciao! 👋 **ULTIMATE ESTESA** - ora interrogo **tutto il database** con **tutti i campi**.
+
+Nuovi filtri: codice cliente, P.IVA, CF, email, telefono, indirizzo, CAP, marca, modello, matricola, garanzia range, revisione range, installazione, appuntamento, link, ore, costo, accettatore, allegato, note, articolo codice, descrizione, IVA, UM, listino, margine, data chiusura, created_at, ordinamento, limite, ricerca globale.
+
+Scrivi **help** o guarda gli esempi sotto!".$filtriTxt,'dati'=>[]];
+    }
+
+    // Statistiche estese
+    if(strpos($d,'statistiche')!==false || $d==='stats'){
+        $cC=$pdo->query("SELECT COUNT(*) FROM clienti")->fetchColumn();
+        $cI=$pdo->query("SELECT COUNT(*) FROM interventi")->fetchColumn();
+        $cAperti=$pdo->query("SELECT COUNT(*) FROM interventi WHERE risolto=0")->fetchColumn();
+        $cChiusi=$pdo->query("SELECT COUNT(*) FROM interventi WHERE risolto=1")->fetchColumn();
+        $cFatt=$pdo->query("SELECT COUNT(*) FROM interventi WHERE da_fatturare=1")->fetchColumn();
+        $cAsset=$pdo->query("SELECT COUNT(*) FROM asset")->fetchColumn();
+        $cArt=$pdo->query("SELECT COUNT(*) FROM articoli")->fetchColumn();
+        $cTec=$pdo->query("SELECT COUNT(*) FROM tecnici")->fetchColumn();
+        $cServ=$pdo->query("SELECT COUNT(*) FROM servizi")->fetchColumn();
+        $sommaCosto=$pdo->query("SELECT SUM(costo) FROM interventi")->fetchColumn();
+        $sommaOre=$pdo->query("SELECT SUM(ore_da_fatturare) FROM interventi")->fetchColumn();
+        $txt="**Statistiche ESTESE**:
+
+• Clienti: $cC
+• Interventi: $cI (Aperti: $cAperti, Chiusi: $cChiusi, Da fatturare: $cFatt)
+• Asset: $cAsset
+• Articoli: $cArt
+• Tecnici: $cTec - Servizi: $cServ
+• Fatturato totale: €".round($sommaCosto??0,2)." - Ore totali: ".round($sommaOre??0,1)."h
+
+".$filtriTxt;
+        return ['tipo'=>'testo','risposta'=>$txt,'dati'=>[]];
+    }
+
+    if(strpos($d,'struttura')!==false && strpos($d,'database')!==false){
+        $txt="**Struttura DB**:
+• clienti(id, ragione_sociale, partita_iva, codice_fiscale, codice, indirizzo, telefono, email, citta, cap, provincia)
+• asset(id, cliente_id, codice, descrizione, matricola, data_installazione, data_revisione, marca, modello, appuntamento, note, link, garanzia)
+• tecnici(id, nome)
+• servizi(id, nome_servizio)
+• tipi_intervento(id, tipo)
+• interventi(id, cliente_id, tecnico_id, servizio_id, tipo_id, accettatore, allegato_path, data_intervento, data_chiusura, risolto, da_fatturare, ore_da_fatturare, costo, note, created_at, updated_at)
+• articoli(id, codice, descrizione, costo, listino, um, iva)
+".$filtriTxt;
+        return ['tipo'=>'testo','risposta'=>$txt,'dati'=>[]];
+    }
+
+    // Ricerca globale
+    if($filtri['fulltext']){
+        $kw="%{$filtri['fulltext']}%";
+        $res=[];
+        $q=$pdo->prepare("SELECT COUNT(*) FROM clienti WHERE ragione_sociale LIKE :kw OR citta LIKE :kw OR email LIKE :kw OR codice LIKE :kw"); $q->execute([':kw'=>$kw]); $res['clienti']=(int)$q->fetchColumn();
+        $q=$pdo->prepare("SELECT COUNT(*) FROM asset WHERE codice LIKE :kw OR descrizione LIKE :kw OR marca LIKE :kw OR modello LIKE :kw OR matricola LIKE :kw"); $q->execute([':kw'=>$kw]); $res['asset']=(int)$q->fetchColumn();
+        $q=$pdo->prepare("SELECT COUNT(*) FROM interventi WHERE note LIKE :kw OR accettatore LIKE :kw"); $q->execute([':kw'=>$kw]); $res['interventi']=(int)$q->fetchColumn();
+        $q=$pdo->prepare("SELECT COUNT(*) FROM articoli WHERE codice LIKE :kw OR descrizione LIKE :kw"); $q->execute([':kw'=>$kw]); $res['articoli']=(int)$q->fetchColumn();
+        $txt="**Ricerca globale per \"{$filtri['fulltext']}\"**".$filtriTxt."
+
+• Clienti: {$res['clienti']}
+• Asset: {$res['asset']}
+• Interventi: {$res['interventi']}
+• Articoli: {$res['articoli']}
+
+Prova filtri più specifici: \"cliente Rossi\" o \"asset marca HP\" o \"note contiene {$filtri['fulltext']}\"";
+        return ['tipo'=>'testo','risposta'=>$txt,'dati'=>[]];
+    }
+
+    // CLIENTI esteso
+    if((strpos($d,'client')!==false && (strpos($d,'quanti')!==false || strpos($d,'elenca')!==false || strpos($d,'lista')!==false || $filtri['citta'] || $filtri['provincia'] || $filtri['cliente_codice'] || $filtri['cliente_piva'])) || (strpos($d,'clienti')!==false && empty($filtri['marca']) && empty($filtri['servizio_id']))){
+        $where=[]; $params=[];
+        if($filtri['cliente_id']){ $where[]="c.id=:id"; $params[':id']=$filtri['cliente_id']; }
+        if($filtri['cliente_codice']){ $where[]="c.codice LIKE :ccod"; $params[':ccod']="%{$filtri['cliente_codice']}%"; }
+        if($filtri['cliente_piva']){ $where[]="c.partita_iva LIKE :piva"; $params[':piva']="%{$filtri['cliente_piva']}%"; }
+        if($filtri['cliente_cf']){ $where[]="c.codice_fiscale LIKE :cf"; $params[':cf']="%{$filtri['cliente_cf']}%"; }
+        if($filtri['cliente_email']){ $where[]="c.email LIKE :email"; $params[':email']="%{$filtri['cliente_email']}%"; }
+        if($filtri['cliente_tel']){ $where[]="c.telefono LIKE :tel"; $params[':tel']="%{$filtri['cliente_tel']}%"; }
+        if($filtri['cliente_indirizzo']){ $where[]="c.indirizzo LIKE :ind"; $params[':ind']="%{$filtri['cliente_indirizzo']}%"; }
+        if($filtri['citta']){ $where[]="c.citta LIKE :citta"; $params[':citta']="%{$filtri['citta']}%"; }
+        if($filtri['provincia']){ $where[]="c.provincia LIKE :prov"; $params[':prov']="%{$filtri['provincia']}%"; }
+        if($filtri['cap']){ $where[]="c.cap LIKE :cap"; $params[':cap']="%{$filtri['cap']}%"; }
+        // Filtri incrociati: clienti con asset, con interventi
+        $having="";
+        if(strpos($d,'con più asset')!==false || strpos($d,'più asset')!==false){ $having=" HAVING COUNT(a.id) > 0"; }
+        $whereSql = !empty($where) ? "WHERE ".implode(" AND ", $where) : "";
+        $order = $filtri['order_by'] ? "ORDER BY ".$filtri['order_by']." ".$filtri['order_dir'] : "ORDER BY c.ragione_sociale";
+        $sql="SELECT c.id, c.ragione_sociale, c.citta, c.provincia, c.telefono, c.email, c.partita_iva, c.codice, c.cap, COUNT(DISTINCT i.id) as tot_interventi, COUNT(DISTINCT a.id) as tot_asset FROM clienti c LEFT JOIN interventi i ON i.cliente_id=c.id LEFT JOIN asset a ON a.cliente_id=c.id $whereSql GROUP BY c.id $having $order LIMIT {$filtri['limit']}";
+        $stmt=$pdo->prepare($sql); $stmt->execute($params);
+        $rows=formatRowsTabella($stmt->fetchAll());
+        $sqlCount="SELECT COUNT(DISTINCT c.id) FROM clienti c LEFT JOIN asset a ON a.cliente_id=c.id $whereSql"; $stmt=$pdo->prepare($sqlCount); $stmt->execute($params); $tot=(int)$stmt->fetchColumn();
+        $txt="**Clienti trovati: $tot**".$filtriTxt."
+
+";
+        if($tot==0) $txt.="Nessun cliente.";
+        else foreach($rows as $r) $txt.="• **{$r['ragione_sociale']}** (ID {$r['id']}) - {$r['citta']} ({$r['provincia']}) - Tel: {$r['telefono']} - {$r['tot_interventi']} int, {$r['tot_asset']} asset
+";
+        return ['tipo'=>'tabella','risposta'=>$txt,'dati'=>$rows];
+    }
+
+    // ASSET esteso
+    if(strpos($d,'asset')!==false || $filtri['marca'] || $filtri['asset_matricola'] || $filtri['garanzia_stato'] || $filtri['revisione_stato'] || $filtri['appuntamento']!==null || $filtri['asset_codice'] || $filtri['asset_descrizione']){
+        $where=[]; $params=[];
+        if($filtri['cliente_id']){ $where[]="a.cliente_id=:cid"; $params[':cid']=$filtri['cliente_id']; }
+        if($filtri['marca']){ $where[]="a.marca LIKE :marca"; $params[':marca']="%{$filtri['marca']}%"; }
+        if($filtri['modello']){ $where[]="a.modello LIKE :modello"; $params[':modello']="%{$filtri['modello']}%"; }
+        if($filtri['asset_matricola']){ $where[]="a.matricola LIKE :mat"; $params[':mat']="%{$filtri['asset_matricola']}%"; }
+        if($filtri['asset_codice']){ $where[]="a.codice LIKE :cod"; $params[':cod']="%{$filtri['asset_codice']}%"; }
+        if($filtri['asset_descrizione']){ $where[]="a.descrizione LIKE :adesc"; $params[':adesc']="%{$filtri['asset_descrizione']}%"; }
+        if($filtri['asset_note']){ $where[]="a.note LIKE :anote"; $params[':anote']="%{$filtri['asset_note']}%"; }
+        if($filtri['garanzia_stato']=='scaduta'){ $where[]="date(a.garanzia) < date('now')"; }
+        elseif($filtri['garanzia_stato']=='in_scadenza'){ $where[]="date(a.garanzia) BETWEEN date('now') AND date('now','+30 days')"; }
+        if($filtri['garanzia_da'] && $filtri['garanzia_a'] && $filtri['garanzia_stato']!='scaduta' && $filtri['garanzia_stato']!='in_scadenza'){ $where[]="date(a.garanzia) BETWEEN date(:gda) AND date(:ga)"; $params[':gda']=$filtri['garanzia_da']; $params[':ga']=$filtri['garanzia_a']; }
+        if($filtri['revisione_stato']=='scaduta'){ $where[]="date(a.data_revisione) < date('now')"; }
+        if($filtri['appuntamento']===1){ $where[]="a.appuntamento=1"; }
+        if($filtri['appuntamento']===0){ $where[]="a.appuntamento=0"; }
+        if($filtri['con_link']===1){ $where[]="a.link IS NOT NULL AND a.link!=''"; }
+        if($filtri['con_link']===0){ $where[]="(a.link IS NULL OR a.link='')"; }
+        if($filtri['citta']){ $where[]="c.citta LIKE :citta"; $params[':citta']="%{$filtri['citta']}%"; }
+        if($filtri['provincia']){ $where[]="c.provincia LIKE :prov"; $params[':prov']="%{$filtri['provincia']}%"; }
+        $whereSql = !empty($where) ? "WHERE ".implode(" AND ", $where) : "";
+        $order = $filtri['order_by'] ? "ORDER BY a.".$filtri['order_by']." ".$filtri['order_dir'] : "ORDER BY a.codice";
+        $sql="SELECT a.id, a.codice, a.descrizione, a.matricola, a.marca, a.modello, a.data_installazione, a.data_revisione, a.garanzia, a.appuntamento, a.link, c.ragione_sociale as cliente, c.citta FROM asset a LEFT JOIN clienti c ON c.id=a.cliente_id $whereSql $order LIMIT {$filtri['limit']}";
+        $stmt=$pdo->prepare($sql); $stmt->execute($params);
+        $rows=formatRowsTabella($stmt->fetchAll());
+        $sqlCount="SELECT COUNT(*) FROM asset a LEFT JOIN clienti c ON c.id=a.cliente_id $whereSql"; $stmt=$pdo->prepare($sqlCount); $stmt->execute($params); $tot=(int)$stmt->fetchColumn();
+        $txt="**Asset trovati: $tot**".$filtriTxt."
+
+";
+        if($tot==0) $txt.="Nessun asset.";
+        else foreach($rows as $r){ $app=$r['appuntamento']? "📅":""; $link=$r['link']? "🔗":""; $txt.="• **{$r['codice']}** - {$r['descrizione']} - {$r['marca']} {$r['modello']} - Matr: {$r['matricola']} - Gar: {$r['garanzia']} - {$r['cliente']} {$r['citta']} $app $link
+"; }
+        return ['tipo'=>'tabella','risposta'=>$txt,'dati'=>$rows];
+    }
+
+    // ARTICOLI esteso
+    if(strpos($d,'articolo')!==false || $filtri['articolo_codice'] || $filtri['articolo_iva']!==null || $filtri['articolo_um'] || $filtri['articolo_listino_min']!==null){
+        $where=[]; $params=[];
+        if($filtri['articolo_codice']){ $where[]="(a.codice LIKE :c OR a.descrizione LIKE :c)"; $params[':c']="%{$filtri['articolo_codice']}%"; }
+        if($filtri['articolo_descr']){ $where[]="a.descrizione LIKE :descr"; $params[':descr']="%{$filtri['articolo_descr']}%"; }
+        if($filtri['articolo_iva']!==null){ $where[]="a.iva=:iva"; $params[':iva']=$filtri['articolo_iva']; }
+        if($filtri['articolo_iva_min']!==null){ $where[]="a.iva >= :ivamin"; $params[':ivamin']=$filtri['articolo_iva_min']; }
+        if($filtri['articolo_iva_max']!==null){ $where[]="a.iva <= :ivamax"; $params[':ivamax']=$filtri['articolo_iva_max']; }
+        if($filtri['articolo_um']){ $where[]="a.um LIKE :um"; $params[':um']="%{$filtri['articolo_um']}%"; }
+        if($filtri['articolo_costo_min']!==null){ $where[]="a.costo >= :cmin"; $params[':cmin']=$filtri['articolo_costo_min']; }
+        if($filtri['articolo_costo_max']!==null){ $where[]="a.costo <= :cmax"; $params[':cmax']=$filtri['articolo_costo_max']; }
+        if($filtri['articolo_listino_min']!==null){ $where[]="a.listino >= :lmin"; $params[':lmin']=$filtri['articolo_listino_min']; }
+        if($filtri['articolo_listino_max']!==null){ $where[]="a.listino <= :lmax"; $params[':lmax']=$filtri['articolo_listino_max']; }
+        $whereSql = !empty($where) ? "WHERE ".implode(" AND ", $where) : "";
+        $order = $filtri['order_by'] ? "ORDER BY a.".$filtri['order_by']." ".$filtri['order_dir'] : "ORDER BY a.codice";
+        if(strpos($d,'margine')!==false){ $order="ORDER BY (a.listino - a.costo) DESC"; }
+        $sql="SELECT a.codice, a.descrizione, a.costo, a.listino, (a.listino - a.costo) as margine, a.um, a.iva FROM articoli a $whereSql $order LIMIT {$filtri['limit']}";
+        $stmt=$pdo->prepare($sql); $stmt->execute($params);
+        $rows=formatRowsTabella($stmt->fetchAll());
+        $sqlCount="SELECT COUNT(*) FROM articoli a $whereSql"; $stmt=$pdo->prepare($sqlCount); $stmt->execute($params); $tot=(int)$stmt->fetchColumn();
+        $txt="**Articoli trovati: $tot**".$filtriTxt."
+
+";
+        foreach($rows as $r){ $txt.="• **{$r['codice']}** - {$r['descrizione']} - Costo €{$r['costo']} - Listino €{$r['listino']} - Margine €".round($r['margine']??0,2)." - {$r['um']} - IVA {$r['iva']}%
+"; }
+        return ['tipo'=>'tabella','risposta'=>$txt,'dati'=>$rows];
+    }
+
+    // Classifica / Top
+    if(strpos($d,'classifica')!==false || strpos($d,'top')!==false || strpos($d,'più interventi')!==false || strpos($d,'con più')!==false){
+        $where=[]; $params=[];
+        if($filtri['servizio_id']){ $where[]="i.servizio_id=:sid"; $params[':sid']=$filtri['servizio_id']; }
+        if($filtri['risolto']!==null){ $where[]="i.risolto=:ris"; $params[':ris']=$filtri['risolto']; }
+        if($filtri['data_da']){ $where[]="date(i.data_intervento) >= date(:da)"; $params[':da']=$filtri['data_da']; }
+        if($filtri['data_a']){ $where[]="date(i.data_intervento) <= date(:a)"; $params[':a']=$filtri['data_a']; }
+        $whereSql = !empty($where) ? "WHERE ".implode(" AND ", $where) : "";
+        if(strpos($d,'client')!==false){
+            $sql="SELECT c.ragione_sociale as cliente, c.citta, COUNT(i.id) as tot, SUM(CASE WHEN i.risolto=0 THEN 1 ELSE 0 END) as aperti, SUM(CASE WHEN i.risolto=1 THEN 1 ELSE 0 END) as chiusi, SUM(i.costo) as costo, SUM(i.ore_da_fatturare) as ore FROM interventi i LEFT JOIN clienti c ON c.id=i.cliente_id $whereSql GROUP BY c.ragione_sociale ORDER BY tot DESC LIMIT {$filtri['limit']}";
+            $stmt=$pdo->prepare($sql); $stmt->execute($params); $rows=formatRowsTabella($stmt->fetchAll());
+            $txt="**Top clienti**".$filtriTxt."
+
+"; foreach($rows as $i=>$r) $txt.="**".($i+1).". {$r['cliente']}** ({$r['citta']}): {$r['tot']} int, {$r['aperti']} aperti, €".round($r['costo']??0,2).", {$r['ore']}h
+";
+            return ['tipo'=>'tabella','risposta'=>$txt,'dati'=>$rows];
+        }
+        if(strpos($d,'tecnic')!==false){
+            $sql="SELECT t.nome as tecnico, COUNT(i.id) as tot, SUM(CASE WHEN i.risolto=1 THEN 1 ELSE 0 END) as chiusi, SUM(i.costo) as costo FROM interventi i LEFT JOIN tecnici t ON t.id=i.tecnico_id $whereSql GROUP BY t.nome ORDER BY tot DESC LIMIT {$filtri['limit']}";
+            $stmt=$pdo->prepare($sql); $stmt->execute($params); $rows=formatRowsTabella($stmt->fetchAll());
+            $txt="**Top tecnici**".$filtriTxt."
+
+"; foreach($rows as $i=>$r) $txt.="**".($i+1).". {$r['tecnico']}**: {$r['tot']} int, {$r['chiusi']} chiusi, €".round($r['costo']??0,2)."
+";
+            return ['tipo'=>'tabella','risposta'=>$txt,'dati'=>$rows];
+        }
+        if(strpos($d,'servizi')!==false || strpos($d,'servizio')!==false){
+            $sql="SELECT s.nome_servizio as servizio, COUNT(i.id) as tot FROM interventi i LEFT JOIN servizi s ON s.id=i.servizio_id $whereSql GROUP BY s.nome_servizio ORDER BY tot DESC LIMIT {$filtri['limit']}";
+            $stmt=$pdo->prepare($sql); $stmt->execute($params); $rows=formatRowsTabella($stmt->fetchAll());
+            $txt="**Top servizi**".$filtriTxt."
+
+"; foreach($rows as $r) $txt.="• **{$r['servizio']}**: {$r['tot']}
+";
+            return ['tipo'=>'tabella','risposta'=>$txt,'dati'=>$rows];
+        }
+    }
+
+    // Tempo medio esteso
+    if(strpos($d,'tempo medio')!==false || strpos($d,'media ore')!==false){
+        $where=["i.risolto=1","i.data_intervento IS NOT NULL","i.data_chiusura IS NOT NULL","datetime(i.data_chiusura)>=datetime(i.data_intervento)"]; $params=[];
+        if($filtri['cliente_id']){ $where[]="i.cliente_id=:cid"; $params[':cid']=$filtri['cliente_id']; }
+        if($filtri['tecnico_id']){ $where[]="i.tecnico_id=:tid"; $params[':tid']=$filtri['tecnico_id']; }
+        if($filtri['servizio_id']){ $where[]="i.servizio_id=:sid"; $params[':sid']=$filtri['servizio_id']; }
+        if($filtri['tipo_id']){ $where[]="i.tipo_id=:tipid"; $params[':tipid']=$filtri['tipo_id']; }
+        if($filtri['data_da']){ $where[]="date(i.data_intervento) >= date(:da)"; $params[':da']=$filtri['data_da']; }
+        if($filtri['data_a']){ $where[]="date(i.data_intervento) <= date(:a)"; $params[':a']=$filtri['data_a']; }
+        $whereSql="WHERE ".implode(" AND ", $where);
+        $sql="SELECT i.data_intervento, i.data_chiusura, c.ragione_sociale as cliente, t.nome as tecnico, s.nome_servizio as servizio FROM interventi i LEFT JOIN clienti c ON c.id=i.cliente_id LEFT JOIN tecnici t ON t.id=i.tecnico_id LEFT JOIN servizi s ON s.id=i.servizio_id $whereSql";
+        $stmt=$pdo->prepare($sql); $stmt->execute($params); $rows=$stmt->fetchAll();
+        $totSec=0; $cnt=0; $min=null; $max=null; $minRow=null; $maxRow=null;
+        foreach($rows as $r){ $sec=calcola_secondi_lavorativi($r['data_intervento'],$r['data_chiusura']); if($sec>0){ $totSec+=$sec; $cnt++; if($min===null||$sec<$min){ $min=$sec; $minRow=$r; } if($max===null||$sec>$max){ $max=$sec; $maxRow=$r; } } }
+        if($cnt==0) return ['tipo'=>'testo','risposta'=>"Nessun intervento chiuso con date valide".$filtriTxt,'dati'=>[]];
+        $avg=$totSec/$cnt;
+        $txt="**Tempo medio lavorativo** (Lun-Ven 09-13/15-19)".$filtriTxt."
+
+• Media: **".format_ore($avg)."** (".round($avg/3600,2)."h)
+• Campione: $cnt
+• Totale: ".round($totSec/3600,1)."h
+• Min: ".format_ore($min)." - {$minRow['cliente']} - {$minRow['tecnico']}
+• Max: ".format_ore($max)." - {$maxRow['cliente']} - {$maxRow['tecnico']}
+";
+        return ['tipo'=>'testo','risposta'=>$txt,'dati'=>[]];
+    }
+
+    // Fatturazione estesa
+    if(strpos($d,'fattur')!==false || strpos($d,'fatturato')!==false || strpos($d,'somma costi')!==false || strpos($d,'totale costi')!==false){
+        $where=[]; $params=[];
+        if($filtri['cliente_id']){ $where[]="i.cliente_id=:cid"; $params[':cid']=$filtri['cliente_id']; }
+        if($filtri['tecnico_id']){ $where[]="i.tecnico_id=:tid"; $params[':tid']=$filtri['tecnico_id']; }
+        if($filtri['servizio_id']){ $where[]="i.servizio_id=:sid"; $params[':sid']=$filtri['servizio_id']; }
+        if($filtri['tipo_id']){ $where[]="i.tipo_id=:tipid"; $params[':tipid']=$filtri['tipo_id']; }
+        if($filtri['risolto']!==null){ $where[]="i.risolto=:ris"; $params[':ris']=$filtri['risolto']; }
+        if($filtri['da_fatturare']){ $where[]="i.da_fatturare=1"; }
+        if($filtri['data_da']){ $where[]="date(i.data_intervento) >= date(:da)"; $params[':da']=$filtri['data_da']; }
+        if($filtri['data_a']){ $where[]="date(i.data_intervento) <= date(:a)"; $params[':a']=$filtri['data_a']; }
+        if($filtri['costo_min']!==null){ $where[]="i.costo >= :cmin"; $params[':cmin']=$filtri['costo_min']; }
+        $whereSql = !empty($where) ? "WHERE ".implode(" AND ", $where) : "";
+        $sql="SELECT COUNT(*) as tot, SUM(CASE WHEN da_fatturare=1 THEN 1 ELSE 0 END) as da_fatt, SUM(costo) as tot_costo, SUM(ore_da_fatturare) as tot_ore, AVG(costo) as media_costo, MAX(costo) as max_costo, MIN(costo) as min_costo FROM interventi i $whereSql";
+        $stmt=$pdo->prepare($sql); $stmt->execute($params); $stats=$stmt->fetch();
+        $txt="**Fatturazione ESTESA**".$filtriTxt."
+
+• Totali: {$stats['tot']}
+• Da fatturare: {$stats['da_fatt']}
+• Ore totali: ".round($stats['tot_ore']??0,2)."h
+• Costo totale: €".round($stats['tot_costo']??0,2)."
+• Costo medio: €".round($stats['media_costo']??0,2)."
+• Max: €".round($stats['max_costo']??0,2)." - Min: €".round($stats['min_costo']??0,2)."
+";
+        if(!$filtri['cliente_id']){
+            $sql2="SELECT c.ragione_sociale as cliente, COUNT(i.id) as tot, SUM(i.costo) as costo, SUM(i.ore_da_fatturare) as ore FROM interventi i LEFT JOIN clienti c ON c.id=i.cliente_id $whereSql GROUP BY c.ragione_sociale ORDER BY costo DESC LIMIT 10";
+            $stmt=$pdo->prepare($sql2); $stmt->execute($params); $rows=$stmt->fetchAll();
+            if($rows){ $txt.="
+Top 10 per fatturato:
+"; foreach($rows as $r) $txt.="• {$r['cliente']}: €".round($r['costo']??0,2)." - {$r['ore']}h - {$r['tot']} int
+"; }
+        }
+        return ['tipo'=>'testo','risposta'=>$txt,'dati'=>[]];
+    }
+
+    // INTERVENTI - query principale ESTESA
+    $where=[]; $params=[];
+    if($filtri['cliente_id']){ $where[]="i.cliente_id=:cid"; $params[':cid']=$filtri['cliente_id']; }
+    if($filtri['tecnico_id']){ $where[]="i.tecnico_id=:tid"; $params[':tid']=$filtri['tecnico_id']; }
+    if($filtri['servizio_id']){ $where[]="i.servizio_id=:sid"; $params[':sid']=$filtri['servizio_id']; }
+    if($filtri['tipo_id']){ $where[]="i.tipo_id=:tipid"; $params[':tipid']=$filtri['tipo_id']; }
+    if($filtri['risolto']!==null){ $where[]="i.risolto=:ris"; $params[':ris']=$filtri['risolto']; }
+    if($filtri['da_fatturare']){ $where[]="i.da_fatturare=1"; }
+    if($filtri['senza_cliente']){ $where[]="i.cliente_id IS NULL"; }
+    if($filtri['senza_tecnico']){ $where[]="i.tecnico_id IS NULL"; }
+    if($filtri['allegato']===1){ $where[]="i.allegato_path IS NOT NULL AND i.allegato_path!=''"; }
+    if($filtri['allegato']===0){ $where[]="(i.allegato_path IS NULL OR i.allegato_path='')"; }
+    if($filtri['accettatore']){ $where[]="i.accettatore LIKE :acc"; $params[':acc']="%{$filtri['accettatore']}%"; }
+    if($filtri['note_contains']){ $where[]="i.note LIKE :note"; $params[':note']="%{$filtri['note_contains']}%"; }
+    if($filtri['costo_min']!==null){ $where[]="i.costo >= :cmin"; $params[':cmin']=$filtri['costo_min']; }
+    if($filtri['costo_max']!==null){ $where[]="i.costo <= :cmax"; $params[':cmax']=$filtri['costo_max']; }
+    if($filtri['ore_min']!==null){ $where[]="i.ore_da_fatturare >= :omin"; $params[':omin']=$filtri['ore_min']; }
+    if($filtri['ore_max']!==null){ $where[]="i.ore_da_fatturare <= :omax"; $params[':omax']=$filtri['ore_max']; }
+    if($filtri['data_da']){ $where[]="date(i.data_intervento) >= date(:da)"; $params[':da']=$filtri['data_da']; }
+    if($filtri['data_a']){ $where[]="date(i.data_intervento) <= date(:a)"; $params[':a']=$filtri['data_a']; }
+    if($filtri['data_chiusura_da']){ $where[]="date(i.data_chiusura) >= date(:cda)"; $params[':cda']=$filtri['data_chiusura_da']; }
+    if($filtri['data_chiusura_a']){ $where[]="date(i.data_chiusura) <= date(:ca)"; $params[':ca']=$filtri['data_chiusura_a']; }
+    if($filtri['citta']){ $where[]="c.citta LIKE :citta"; $params[':citta']="%{$filtri['citta']}%"; }
+    if($filtri['provincia']){ $where[]="c.provincia LIKE :prov"; $params[':prov']="%{$filtri['provincia']}%"; }
+    if($filtri['cap']){ $where[]="c.cap LIKE :cap"; $params[':cap']="%{$filtri['cap']}%"; }
+    $whereSql = !empty($where) ? "WHERE ".implode(" AND ", $where) : "";
+    $orderBy = "i.data_intervento DESC";
+    if($filtri['order_by']){
+        $allowed=['costo','ore_da_fatturare','data_intervento','data_chiusura','id'];
+        if(in_array($filtri['order_by'],$allowed)){ $orderBy="i.{$filtri['order_by']} {$filtri['order_dir']}"; }
+    }
+    $lim=$filtri['limit'];
+    $sql="SELECT i.id, c.ragione_sociale as cliente, c.citta, c.provincia, t.nome as tecnico, s.nome_servizio as servizio, tp.tipo as tipo, i.data_intervento, i.data_chiusura, i.risolto, i.da_fatturare, i.costo, i.ore_da_fatturare, i.accettatore, i.note, i.allegato_path FROM interventi i LEFT JOIN clienti c ON c.id=i.cliente_id LEFT JOIN tecnici t ON t.id=i.tecnico_id LEFT JOIN servizi s ON s.id=i.servizio_id LEFT JOIN tipi_intervento tp ON tp.id=i.tipo_id $whereSql ORDER BY $orderBy LIMIT $lim";
+    $stmt=$pdo->prepare($sql); $stmt->execute($params);
+    $rows=formatRowsTabella($stmt->fetchAll());
+    $sqlCount="SELECT COUNT(*) FROM interventi i LEFT JOIN clienti c ON c.id=i.cliente_id $whereSql";
+    $stmt=$pdo->prepare($sqlCount); $stmt->execute($params); $tot=(int)$stmt->fetchColumn();
+    if($tot>0 || !empty($where)){
+        $txt="**Trovati $tot interventi**".$filtriTxt." - Mostro ".count($rows)." (ordinati per $orderBy):
+
+";
+        foreach($rows as $r){ $stato=$r['risolto']=='1' || strpos($r['risolto'],'Chiuso')!==false ? '✅' : '🟡'; $fatt=strpos($r['da_fatturare'],'Sì')!==false ? '💰' : ''; $alleg=$r['allegato_path']? '📎' : ''; $txt.="• **ID {$r['id']}** - {$r['cliente']} ".($r['citta']!='N/D'?"({$r['citta']})":'')." - {$r['tecnico']} - {$r['servizio']} - {$r['tipo']} - {$r['data_intervento']} - $stato $fatt $alleg - €{$r['costo']} - {$r['ore_da_fatturare']}h - Acc: {$r['accettatore']}
+"; }
+        if($tot>$lim) $txt.="
+... e altri ".($tot-$lim)." interventi. Chiedi \"ultimi 50\" o \"più costosi\" per vedere di più.";
+        if($filtri['cliente_id']){
+            $qAsset=$pdo->prepare("SELECT COUNT(*) FROM asset WHERE cliente_id=:id"); $qAsset->execute([':id'=>$filtri['cliente_id']]); $totAsset=(int)$qAsset->fetchColumn();
+            $qFatt=$pdo->prepare("SELECT SUM(costo) as costo, SUM(ore_da_fatturare) as ore FROM interventi WHERE cliente_id=:id"); $qFatt->execute([':id'=>$filtri['cliente_id']]); $f=$qFatt->fetch();
+            $txt.="
+
+**Info incrociate cliente {$filtri['cliente_nome']}:**
+• Asset: $totAsset
+• Costo totale: €".round($f['costo']??0,2)." - Ore: ".round($f['ore']??0,1)."h
+";
+        }
+        return ['tipo'=>'tabella','risposta'=>$txt,'dati'=>$rows];
+    }
+    return ['tipo'=>'testo','risposta'=>"Non ho capito. Prova una di queste **esempi** sotto o clicca **📖 Help** per 80+ esempi!".$filtriTxt,'dati'=>[]];
+}
+
+
+// === LOGICA TWILIO ===
+
+$raw_input = file_get_contents('php://input');
+file_put_contents(TWILIO_LOG_FILE, date('Y-m-d H:i:s') . " RAW POST: " . json_encode($_POST) . " | RAW INPUT: " . substr($raw_input,0,500) . "\n", FILE_APPEND);
+
+if($_SERVER['REQUEST_METHOD']==='POST' && isset($_POST['Body'])){
+    $from = $_POST['From'] ?? '';
+    $body = trim($_POST['Body'] ?? '');
+    
+    $from_clean = str_replace('whatsapp:', '', $from);
+    $from_clean = preg_replace('/[^0-9+]/', '', $from_clean);
+
+    file_put_contents(TWILIO_LOG_FILE, date('Y-m-d H:i:s') . " FROM: $from ($from_clean) BODY: $body\n", FILE_APPEND);
+
+    if(empty($body)){
+        $risposta_testo = "Ciao! Scrivi ad esempio:\n• ultimi 5 interventi\n• cliente Rossi\n• quanti interventi aperti?\n• asset marca HP";
+    } else {
+        try{
+            $risposta_arr = rispondi($body, $pdo);
+            $risposta_testo = $risposta_arr['risposta'] ?? "Non ho capito";
+            $risposta_testo = str_replace('**','*',$risposta_testo);
+            if(mb_strlen($risposta_testo)>1500){
+                $risposta_testo = mb_substr($risposta_testo,0,1500) . "\n\n... (risultati troncati, affina la domanda)";
+            }
+        }catch(Throwable $e){
+            $risposta_testo = "Errore: " . $e->getMessage();
+            file_put_contents(TWILIO_LOG_FILE, date('Y-m-d H:i:s') . " ERROR: " . $e->getMessage() . "\n", FILE_APPEND);
+        }
+    }
+
+    header('Content-Type: text/xml; charset=UTF-8');
+    $risposta_xml = htmlspecialchars($risposta_testo, ENT_XML1 | ENT_COMPAT, 'UTF-8');
+    echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
+    echo "<Response><Message>" . $risposta_xml . "</Message></Response>";
+
+    file_put_contents(TWILIO_LOG_FILE, date('Y-m-d H:i:s') . " REPLY to $from_clean: " . substr($risposta_testo,0,200) . "\n---\n", FILE_APPEND);
+    exit;
+}
+
+if($_SERVER['REQUEST_METHOD']==='GET'){
+    header('Content-Type: text/html; charset=UTF-8');
+    echo "<h1>Twilio Webhook attivo ✅</h1>";
+    echo "<p>Numero configurato: +39 335 593 9716 (393355939716)</p>";
+    echo "<p>URL webhook: https://softlinesrl.cloud/cloud/twilio_webhook.php</p>";
+    echo "<p>Metodo: POST</p>";
+    if(file_exists(TWILIO_LOG_FILE)){
+        echo "<h3>Ultimi log:</h3><pre style='background:#f4f4f4;padding:10px;max-height:300px;overflow:auto;'>" . htmlspecialchars(file_get_contents(TWILIO_LOG_FILE)) . "</pre>";
+    }
+    exit;
+}
+
+http_response_code(200);
+echo "OK";

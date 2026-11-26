@@ -1,0 +1,124 @@
+// sw-chat.js V32 - OTTIMIZZATO - ANTI-PERDITA + IFRAME-CONTENUTO
+const SW_VERSION = 'v32';
+
+self.addEventListener('install', e => {
+    console.log('🔔 SW V32 install');
+    self.skipWaiting();
+});
+
+self.addEventListener('activate', e => {
+    console.log('🔔 SW V32 activate - pulizia vecchie notifiche');
+    e.waitUntil(
+        self.clients.claim().then(()=>{
+            return self.registration.getNotifications().then(notifs=>{
+                // Non chiudere all'activate per non perdere notifiche appena arrivate
+                console.log('SW V32 ha '+notifs.length+' notifiche attive');
+            });
+        })
+    );
+});
+
+self.addEventListener('message', e => {
+    const data = e.data;
+    if(!data) return;
+    if(data.type === 'SKIP_WAITING'){
+        self.skipWaiting();
+    }
+    if(data.type === 'CHAT_NUOVO'){
+        const info = data.info;
+        const count = data.count || 1;
+        console.log('🔔 SW V32 CHAT_NUOVO #'+(info.intervento_id||'?')+' count:'+count);
+        self.registration.getNotifications({tag:'notifica-unica'}).then(existing=>{
+            existing.forEach(n=>{ try{ n.close(); }catch(e){} });
+        }).then(()=>{
+            if(info.tipo === 'nuovo_intervento' || info.id){
+                const id = info.id || info.intervento_id;
+                const title = `🆕 Nuovo Intervento #${id} ${info.cliente ? '- '+info.cliente : ''}`;
+                const body = `Tecnico: ${info.tecnico||info.ultimo_tecnico||'Sistema'} - Nuovo intervento creato`.substring(0,180);
+                return self.registration.showNotification(title, {
+                    body: body,
+                    icon: 'logoNuovo.png',
+                    badge: 'logoNuovo.png',
+                    vibrate: [200,100,200,100,200],
+                    tag: 'notifica-unica',
+                    data: { intervento_id: id, ultimo_id: id, tipo: 'nuovo_intervento' },
+                    requireInteraction: false,
+                    renotify: true,
+                    silent: false,
+                    actions: [
+                        {action: 'apri', title: 'Apri'},
+                        {action: 'chiudi', title: 'Chiudi'}
+                    ]
+                });
+            }
+            const title = count>1 ? `💬 ${count} nuovi messaggi` : `💬 Nuovo #${info.intervento_id} ${info.cliente ? '- '+info.cliente : ''}`;
+            const body = `${info.ultimo_tecnico||'Tecnico'}: ${info.preview||''}`.substring(0,180);
+            return self.registration.showNotification(title, {
+                body: body,
+                icon: 'logoNuovo.png',
+                badge: 'logoNuovo.png',
+                vibrate: [200,100,200],
+                tag: 'notifica-unica',
+                data: { intervento_id: info.intervento_id, ultimo_id: info.ultimo_id || 0, tipo: 'chat' },
+                requireInteraction: false,
+                renotify: true,
+                silent: false,
+                actions: [
+                    {action: 'apri', title: 'Apri chat'},
+                    {action: 'chiudi', title: 'Chiudi'}
+                ]
+            });
+        }).catch(err=>{ console.log('SW V32 showNotification error', err); });
+    }
+    if(data.type === 'CHAT_VISTO'){
+        self.registration.getNotifications({tag:'notifica-unica'}).then(notifs=>{
+            notifs.forEach(n=>{ 
+                try{ 
+                    if(n.data && n.data.intervento_id == data.intervento_id) n.close(); 
+                }catch(e){} 
+            });
+        });
+    }
+});
+
+self.addEventListener('notificationclick', e => {
+    console.log('🔔 SW V32 click', e.notification.data, 'action:', e.action);
+    e.notification.close();
+    const interventoId = e.notification.data ? e.notification.data.intervento_id : null;
+    const tipo = e.notification.data ? e.notification.data.tipo : 'chat';
+    if(e.action === 'chiudi') return;
+    e.waitUntil(
+        self.clients.matchAll({type:'window', includeUncontrolled:true}).then(clients => {
+            for(let c of clients){
+                if(c.url.includes('index.php')){
+                    console.log('🔔 SW V32 focus index.php -> iframe-contenuto #'+interventoId);
+                    c.focus();
+                    if(tipo==='nuovo_intervento'){
+                        c.postMessage({type:'NUOVO_INTERVENTO_OPEN', intervento_id: interventoId});
+                    } else {
+                        c.postMessage({type:'APRI_CHAT', intervento_id: interventoId});
+                    }
+                    return;
+                }
+            }
+            for(let c of clients){
+                if(c.url.includes('dashboard.php')){
+                    c.focus();
+                    c.postMessage({type:'APRI_CHAT', intervento_id: interventoId});
+                    return;
+                }
+            }
+            if(self.clients.openWindow && interventoId){
+                console.log('🔔 SW V32 openWindow index.php #'+interventoId);
+                if(tipo==='nuovo_intervento'){
+                    return self.clients.openWindow('index.php?nuovo_intervento='+interventoId+'&t='+Date.now());
+                }
+                return self.clients.openWindow('index.php?chat_id='+interventoId+'&autopen=1&t='+Date.now());
+            }
+        })
+    );
+});
+
+self.addEventListener('notificationclose', e => {
+    console.log('🔔 SW V32 close');
+});
