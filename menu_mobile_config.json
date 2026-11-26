@@ -1,0 +1,16 @@
+{
+    "calendario.php": true,
+    "dashboard.php": true,
+    "clienti.php": true,
+    "form_asset.php": true,
+    "ARTICOLI.php": true,
+    "chatbox.php": true,
+    "Report_Dashboard.php": true,
+    "esporta_excel.php": true,
+    "Report_Avanzato.php": true,
+    "configurazione.php": false,
+    "gestione_db.php": false,
+    "gestione_menu_mobile.php": false,
+    "PrevisioneClienteService.php": true,
+    "manuale.html": true
+}

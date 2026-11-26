@@ -1,0 +1,125 @@
+<!DOCTYPE html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Manuale Utente — Softline Cloud</title>
+<style>
+body{font-family:system-ui,Arial,sans-serif;max-width:900px;margin:0 auto;padding:24px;color:#12263A;line-height:1.6;background:#F4F7FB}
+header{background:#0D3B66;color:#fff;padding:32px;border-radius:16px;text-align:center}
+header h1{margin:0;font-size:34px} header p{opacity:.9}
+h2{color:#0D3B66;border-bottom:3px solid #FF8A00;padding-bottom:6px;margin-top:36px}
+h3{color:#0D3B66}
+.card{background:#fff;border-radius:12px;padding:18px;margin:14px 0;box-shadow:0 2px 10px rgba(0,0,0,.06)}
+.esempio{border-left:6px solid #FF8A00;background:#FFF4E5}
+.att{border-left:6px solid #17885A;background:#EAF7F0}
+.warn{border-left:6px solid #C93A3A;background:#FDF0F0}
+table{width:100%;border-collapse:collapse;background:#fff} th,td{border:1px solid #DDE6F0;padding:8px;text-align:left;vertical-align:top} th{background:#0D3B66;color:#fff}
+ol li{margin-bottom:8px} details{background:#fff;border-radius:10px;padding:12px 16px;margin:8px 0} summary{font-weight:700;cursor:pointer;color:#0D3B66}
+.toc a{color:#0D3B66} .badge{display:inline-block;background:#FF8A00;color:#fff;border-radius:20px;padding:2px 10px;font-size:12px;font-weight:700}
+</style></head><body>
+<header><p>SOFTLINE CLOUD</p><h1>Manuale Utente</h1><p>Gestionale Assistenza — Manuale operativo per tecnici e amministratori</p><p><span class="badge">Apri questo file con doppio clic</span></p></header>
+<div class="card"><b>Come usare questo manuale:</b> 1) Trova la tua attività nell'indice. 2) Leggi "A cosa serve", poi segui il Passo-passo. 3) Guarda l'Esempio d'uso. 4) Se qualcosa non torna, vai alle Domande &amp; Risposte. Box arancioni = esempi, rossi = avvertenze, verdi = consigli.</div>
+<h2>Indice</h2><div class="card toc"><ol>
+<li><a href="#inizio">Prima di iniziare</a></li><li><a href="#pianifica">Pianifica (Calendario)</a></li><li><a href="#interventi">Interventi (Storico + Chat)</a></li><li><a href="#clienti">Clienti</a></li><li><a href="#asset">Asset</a></li><li><a href="#articoli">Gestione Articoli</a></li><li><a href="#ai">AI (Chatbox)</a></li><li><a href="#report">Report + Previsionale</a></li><li><a href="#tabelle">Configura Tabelle Basi + Azienda</a></li><li><a href="#db">Gestione Database</a></li><li><a href="#menu">Gestione Menu</a></li><li><a href="#flussi">Flussi completi</a></li><li><a href="#faq">Domande &amp; Risposte</a></li><li><a href="#pratiche">Buone pratiche e checklist</a></li><li><a href="#glossario">Glossario</a></li></ol></div>
+
+<h2 id="inizio">1. Prima di iniziare</h2>
+<div class="card"><b>A cosa serve:</b> organizzare l'assistenza tecnica: interventi a calendario, storico, clienti, asset, articoli, chat, report, previsioni e backup.<br><br>
+<b>Accesso:</b> 1) Apri il gestionale e accedi con il tuo account tecnico. 2) Vedi sidebar a sinistra e la tua pagina di avvio (di solito Pianifica). 3) Per uscire usa <b>Chiudi programma</b> in fondo al menu e conferma nel modale.<br><br>
+<b>La schermata:</b> Sidebar = voci di menu. Contenuto = pagina selezionata. Toast = messaggino di conferma o blocco. Modali = finestre sopra la pagina (nuovo intervento, dettagli, scadenze).<br><br>
+<b>Mobile vs desktop:</b> alcune voci funzionano solo su mobile o solo su desktop. Se tocchi una voce non consentita, compare un toast. Non è un guasto: è un permesso impostato in Gestione Menu.</div>
+<div class="card warn"><b>Modalità backup:</b> quando è aperto un database di backup (etichetta BACKUP visibile), restano attive solo Pianifica, Interventi, Filtro Avanzato e Gestione Database. Serve a consultare dati vecchi senza modificare il database corrente.</div>
+
+<h2 id="pianifica">2. Pianifica (Calendario)</h2>
+<div class="card"><b>A cosa serve:</b> vedere gli interventi sul calendario, crearne di nuovi, spostarli, modificarli, controllare le scadenze. <b>Menu → Pianifica.</b><ol>
+<li>Clicca su un giorno (o su un intervento) per aprire il form.</li><li>Compila cliente, tecnico, servizio, tipo, data, ore, note e collega gli asset.</li><li>Salva: l'intervento compare sul calendario e nello storico.</li><li>Per spostarlo, trascinalo (drag &amp; drop) su un altro giorno.</li><li>Per modificarlo: clicca sull'intervento → Modifica. Per eliminarlo: Elimina nel modale.</li><li>Usa Scadenze per vedere le revisioni in scadenza di quel cliente. Usa Scansione da PC per allegare un documento.</li></ol></div>
+<div class="card esempio"><b>ESEMPIO:</b> È martedì. La signora Rossi chiama: "Il condizionatore non raffredda più". Clicchi su giovedì → Nuovo intervento → Cliente: Rossi → Servizio: Riparazione → Asset: Condizionatore sala → Note: "Non raffredda". Salvi. Se Rossi sposta a venerdì, trascini l'intervento su venerdì: fatto.</div>
+<div class="card att"><b>Attenzione:</b> prima di eliminare un intervento, valuta lo stato Annullato: l'eliminazione cancella anche i collegamenti agli asset.</div>
+
+<h2 id="interventi">3. Interventi (Storico + Chat)</h2>
+<div class="card"><b>A cosa serve:</b> archivio di tutti gli interventi: cerchi, filtri, modifichi e parli nella chat di ogni intervento. <b>Menu → Interventi.</b><ol>
+<li>Filtra per stato (Aperti, Risolti, Sospesi, Rimandati, Annullati, Fatturati), tecnico, fattura.</li><li>Clicca su una riga per aprire il dettaglio e modificarlo.</li><li>Per rimandare: cambia la data, ricompare nel calendario.</li><li>Stampa rapporto / Invia rapporto email al cliente.</li><li>Apri la chat dell'intervento per messaggi, risposte, modifica, eliminazione, allegati.</li></ol></div>
+<div class="card esempio"><b>ESEMPIO:</b> Il tecnico Mario è sul posto e trova un pezzo da sostituire. Apre l'intervento → Chat → "Serve la scheda X, la porto domani". L'ufficio legge in tempo reale e prepara il pezzo. La chat resta legata a quell'intervento.</div>
+<div class="card att"><b>Notifiche:</b> i nuovi messaggi arrivano con un popup (controllato ogni 8 secondi). Clicca "Apri chat" per andare a quell'intervento. Un messaggio eliminato in chat non si recupera.</div>
+
+<h2 id="clienti">4. Clienti</h2>
+<div class="card"><b>A cosa serve:</b> archivio clienti: anagrafiche, asset, interventi. <b>Menu → Clienti.</b><ol>
+<li>Nuovo cliente: ragione sociale, codice, partita IVA / codice fiscale, indirizzo, telefono, email.</li><li>Salva: diventa selezionabile in Pianifica e Interventi.</li><li>Clicca su un cliente per Dettagli: asset, interventi, scadenze.</li><li>Modifica anche da Dettagli. Import clienti per caricare molti clienti in una volta.</li></ol></div>
+<div class="card esempio"><b>ESEMPIO:</b> Nuovo cliente "Ristorante Da Mario" con partita IVA e telefono. Da Dettagli vedi che non ha asset: ne aggiungi uno da Asset. Quando Mario chiama, lo trovi cercando "Mario" in Pianifica.</div>
+<div class="card warn"><b>Attenzione:</b> se provi a cancellare un cliente con interventi attivi, il sistema ti blocca e ti dice quanti sono. Prima chiudi o annulla quegli interventi.</div>
+
+<h2 id="asset">5. Asset</h2>
+<div class="card"><b>A cosa serve:</b> apparecchiature dei clienti: anagrafiche, scadenze, revisioni. <b>Menu → Asset.</b><ol>
+<li>Nuovo asset: codice, descrizione, marca, modello, matricola, cliente, installazione / revisione / garanzia.</li><li>Filtri live in alto: l'elenco si aggiorna mentre scrivi.</li><li>Clicca su un asset per modificarlo.</li><li>Per la revisione usa "Intervento di revisione": si crea l'intervento e l'asset si aggiorna.</li></ol></div>
+<div class="card esempio"><b>ESEMPIO:</b> Il condizionatore di Rossi ha revisione il 15 giugno. Il 10 giugno apri l'asset → Intervento di revisione → si crea l'intervento del 15 giugno con asset già collegato. Dopo la revisione, la data si aggiorna alla prossima scadenza.</div>
+
+<h2 id="articoli">6. Gestione Articoli</h2>
+<div class="card"><b>A cosa serve:</b> catalogo pezzi di ricambio. <b>Menu → Gestione Articoli.</b><ol>
+<li>Nuovo articolo: codice, descrizione, costo, listino, IVA, unità di misura.</li><li>Ricerca live in alto per trovarlo.</li><li>Modifica per correggere prezzo/descrizione. Elimina con conferma.</li><li>Import: carica il file XLS (nuovi / aggiornati / saltati).</li></ol></div>
+<div class="card esempio"><b>ESEMPIO:</b> Devi fatturare la scheda sostituita da Mario: cerchi "scheda", trovi "Scheda controllo X — 120 €" e la usi nell'intervento.</div>
+
+<h2 id="ai">7. AI (Chatbox)</h2>
+<div class="card"><b>A cosa serve:</b> risponde a domande sui dati in linguaggio naturale. <b>Menu → AI.</b><ol>
+<li>Scrivi la domanda in italiano, come a un collega.</li><li>Leggi la risposta: testo o tabella.</li><li>Affina: "solo quelli risolti", "solo a marzo", "solo del tecnico Mario".</li></ol></div>
+<div class="card esempio"><b>ESEMPI che funzionano:</b> "Interventi del cliente Rossi a marzo" — "Ore fatturabili del tecnico Mario questo mese" — "Asset in scadenza entro 30 giorni" — "Interventi risolti la scorsa settimana" — "Quanto abbiamo fatturato a febbraio?"</div>
+<div class="card warn"><b>Attenzione:</b> l'AI NON modifica mai i dati: non crea, non cancella, non corregge. Le modifiche le fai tu nelle pagine giuste.</div>
+
+<h2 id="report">8. Report + Previsionale</h2>
+<div class="card"><b>Tutti i report sono in sola lettura: non modificano mai i dati.</b><br>
+<b>Dashboard Analitica:</b> confronta due periodi (KPI, classifica per servizio/tecnico). Stampa pulita.<br>
+<b>Dashboard Grafica:</b> 8 grafici (cliente, servizio, tecnico, tipo, tempi). Pulsante Download = file Excel.<br>
+<b>Filtro Avanzato:</b> elenco dettagliato, preset Oggi / Settimana / Mese, Export CSV, condividi vista con link, dettaglio intervento. Unico report attivo anche in modalità backup.<br>
+<b>Report Asset:</b> vista per cliente o per asset, ricerca per codice, KPI, stampa filtrati.<br>
+<b>Previsionale:</b> imposta Mesi (di solito 12) e Min. interventi (di solito 2), scegli cliente o Tutti, leggi previsione, probabilità, affidabilità, rischio, stagionalità. Export = previsionale.csv. È una stima, non una promessa.</div>
+<div class="card esempio"><b>ESEMPIO Previsionale:</b> Bianchi ha fatto 8 interventi in 12 mesi, regolari: circa 7 nei prossimi 12 mesi, affidabilità alta, rischio basso. Verdi ha fatto 2 interventi e poi è sparito: rischio alto (churn). Lo richiami tu.</div>
+<table><tr><th>Termine</th><th>Significa</th></tr><tr><td>Affidabilità</td><td>Quanto la stima è solida (dipende da quanti dati ci sono)</td></tr><tr><td>Probabilità</td><td>Quanto è probabile che la previsione si avveri</td></tr><tr><td>Rischio / Churn</td><td>Quanto è probabile che il cliente smetta di chiamarci</td></tr><tr><td>Stagionalità</td><td>Se il cliente chiama sempre negli stessi mesi</td></tr></table>
+
+<h2 id="tabelle">9. Configura Tabelle Basi + Azienda</h2>
+<div class="card"><b>Menu → Utility → Configura Tabelle Basi.</b> Solo l'amministratore gestisce i tecnici.<ol>
+<li>Servizi: Inserisci nome → Salva. Modifica / Elimina con conferma.</li><li>Stessa cosa per Tipi intervento e Tecnici.</li><li>Per ogni tecnico imposta la pagina di avvio (es. Pianifica).</li><li>Dati azienda (ragione sociale, indirizzo, partita IVA, logo): modale Azienda → compila → carica logo → salva.</li></ol></div>
+<div class="card esempio"><b>ESEMPIO:</b> Aggiungi il servizio "Sanificazione": Servizi → Inserisci → Salva. Da ora lo trovi in Pianifica.</div>
+
+<h2 id="db">10. Gestione Database</h2>
+<div class="card"><b>Menu → Utility → Gestione Database.</b> Riservata all'amministratore. È l'area più delicata.<br>
+<b>Backup:</b> Crea, Scarica, Consulta, Ripristina backup, Ripristina originale, Elimina backup.<br>
+<b>Storicizzazione:</b> sposta interventi vecchi in archivio (scegli la data).<br>
+<b>Eliminazione:</b> per id, per stato o per date.<br>
+<b>Manutenzione:</b> verifica integrità, ottimizza, vacuum, reindicizza, pulizia notifiche/backup vecchi.</div>
+<div class="card warn"><b>Attenzione:</b> il ripristino SOSTITUISCE il database corrente: tutto ciò che è stato fatto dopo il backup si perde. Fai sempre un backup prima di ripristinare. L'eliminazione è definitiva: se hai dubbi, storicizza.</div>
+<div class="card esempio"><b>ESEMPIO:</b> Venerdì fine mese: Crea backup → Scarica backup e conservalo. Se lunedì qualcosa va storto, Ripristini quel backup. Storicizzazione solo dopo il backup.</div>
+
+<h2 id="menu">11. Gestione Menu</h2>
+<div class="card"><b>Menu → Utility → Gestione Menu.</b> Riservata all'amministratore.<ol>
+<li>Scegli il tecnico.</li><li>Spunta le voci che deve vedere, separatamente per Mobile e Desktop.</li><li>Imposta la pagina di avvio.</li><li>Salva permessi. "Seleziona essenziali" = solo voci base. "Seleziona tutto" = tutte.</li></ol></div>
+<div class="card esempio"><b>ESEMPIO:</b> Luigi lavora solo da cellulare: attivi Pianifica, Interventi, Clienti e Asset solo su Mobile, avvio Pianifica. Da PC non vedrà quelle voci, da telefono sì.</div>
+
+<h2 id="flussi">12. Flussi completi</h2>
+<div class="card"><b>A — Nuovo cliente, primo intervento:</b> Clienti → Nuovo "Ristorante Da Mario" → Asset → Nuova "Cella frigo" (cliente Da Mario) → Pianifica → Nuovo intervento giovedì (Da Mario, Cella frigo, "Non raffredda") → Tecnico esegue, aggiorna note/ore, mette Risolto → Interventi → Stampa rapporto → Invia email al cliente.<br><br>
+<b>B — Revisione programmata:</b> Asset → condizionatore Rossi, revisione 15 giugno → Intervento di revisione → intervento del 15 giugno con asset collegato → Tecnico fa revisione e chiude → data revisione aggiornata.<br><br>
+<b>C — Chiusura mese (amministratore):</b> Dashboard Analitica (mese vs mese scorso) → Filtro Avanzato → Export CSV → Previsionale (chi rischia di abbandonarci? Richiamali) → Gestione Database → Crea backup → Scarica backup.</div>
+
+<h2 id="faq">13. Domande &amp; Risposte</h2>
+<details><summary>Perché non vedo una voce di menu?</summary><p>Quasi sempre è un permesso: l'amministratore lo imposta in Gestione Menu per tecnico, separato mobile/desktop. Se disabilitata su entrambi, non compare.</p></details>
+<details><summary>Perché una voce dice "solo mobile" / "solo desktop"?</summary><p>È attiva solo su quel dispositivo. Aprila dall'altro dispositivo o chiedi all'amministratore di attivarla anche sul tuo.</p></details>
+<details><summary>Perché la cancellazione di un cliente è bloccata?</summary><p>Perché ha interventi attivi. Il sistema ti dice quanti sono. Chiudili o annullali prima, oppure lascia il cliente.</p></details>
+<details><summary>Ho eliminato un intervento per errore. Lo recupero?</summary><p>No, l'eliminazione è definitiva. Unico recupero: ripristinare un backup, ma perdi tutto ciò che è stato fatto dopo quel backup. Per questo usa lo stato Annullato invece di Elimina.</p></details>
+<details><summary>Cosa succede in modalità backup?</summary><p>Restano attive solo Pianifica, Interventi, Filtro Avanzato e Gestione Database. Serve a consultare dati vecchi senza modificare il database corrente.</p></details>
+<details><summary>La chat non mostra le notifiche. Perché?</summary><p>Le notifiche si controllano ogni 8 secondi e i messaggi già mostrati non vengono riproposti. Il messaggio resta comunque nella chat di quell'intervento: aprila da Interventi.</p></details>
+<details><summary>L'AI può cancellare o modificare i dati?</summary><p>No, mai. L'AI fa solo letture: testi e tabelle, non scrive nulla.</p></details>
+<details><summary>Come esporto un report?</summary><p>Dashboard Grafica: Download (Excel). Filtro Avanzato: Export CSV. Previsionale: Export (CSV). Dashboard Analitica: Stampa pulita.</p></details>
+<details><summary>Cosa significano affidabilità e rischio nel Previsionale?</summary><p>Affidabilità = quanto la stima è solida (dipende dai dati passati). Rischio / churn = quanto è probabile che il cliente smetta di chiamarci. Rischio alto = richiamalo tu.</p></details>
+<details><summary>Come cambio la mia pagina di avvio?</summary><p>Lo fa l'amministratore in Gestione Menu (Pagina di avvio) oppure in Configura Tabelle Basi, nella scheda del tecnico.</p></details>
+<details><summary>Ho spostato un intervento per errore. Come torno indietro?</summary><p>Riapri l'intervento e rimetti la data giusta, oppure trascinalo di nuovo sul giorno corretto. Nulla va perso.</p></details>
+<details><summary>Perché un asset non compare nelle scadenze?</summary><p>Controlla cliente, data di revisione e stato. Se il cliente è sbagliato, le scadenze finiscono sotto un altro cliente.</p></details>
+<details><summary>Cosa fa "Storicizza"?</summary><p>Sposta gli interventi vecchi (fino alla data scelta) in archivio. Prima fai sempre un backup.</p></details>
+<details><summary>Cosa fa "Ripristina backup"?</summary><p>Sostituisce il database corrente con la copia scelta. Tutto ciò che è stato fatto dopo quel backup si perde. Fai un backup prima di ripristinare.</p></details>
+<details><summary>Un tecnico non vede i tecnici in Configura Tabelle Basi. È normale?</summary><p>Sì: la sezione Tecnici è solo per amministratori.</p></details>
+<details><summary>Perché l'import non finisce?</summary><p>Elabora riga per riga: con file grandi richiede tempo. Aspetta la barra di avanzamento. Se si interrompe, riprova con un file più piccolo e formato XLS.</p></details>
+
+<h2 id="pratiche">14. Buone pratiche e checklist</h2>
+<div class="card"><b>10 regole d'oro:</b><ol>
+<li>Non eliminare: usa Annullato.</li><li>Verifica cliente e asset prima di salvare.</li><li>Collega sempre gli asset all'intervento.</li><li>Scrivi note chiare.</li><li>Chiudi gli interventi quando finiscono.</li><li>Usa la chat dell'intervento, non messaggi sparsi.</li><li>Backup prima di storicizzare, eliminare o ripristinare.</li><li>Non cancellare servizi/tipi usati in passato: rinominali.</li><li>Controlla le scadenze ogni mattina.</li><li>A fine mese: report, previsionale, backup.</li></ol>
+<b>Checklist giornaliera tecnico:</b> Pianifica (cosa ho oggi?) → scadenze del giorno → esegui, aggiorna note/ore, metti Risolto → leggi la chat.<br>
+<b>Checklist fine mese amministratore:</b> Dashboard Analitica → Filtro Avanzato → Export CSV → Previsionale → Crea backup → Scarica backup → Gestione Menu (nuovi tecnici?).</div>
+
+<h2 id="glossario">15. Glossario</h2>
+<table><tr><th>Termine</th><th>Significa</th></tr>
+<tr><td>Intervento</td><td>Lavoro da fare / fatto per un cliente</td></tr><tr><td>Asset</td><td>Apparecchiatura del cliente</td></tr><tr><td>Revisione</td><td>Controllo periodico di un asset</td></tr><tr><td>Scadenza</td><td>Data entro cui fare una revisione</td></tr><tr><td>Storicizzazione</td><td>Spostare interventi vecchi in archivio</td></tr><tr><td>Backup</td><td>Copia di sicurezza del database</td></tr><tr><td>Tecnico</td><td>Chi esegue gli interventi</td></tr><tr><td>Servizio</td><td>Tipo di lavoro</td></tr><tr><td>Fatturabile</td><td>Ore da addebitare al cliente</td></tr><tr><td>Risolto</td><td>Intervento chiuso con esito positivo</td></tr><tr><td>Previsionale</td><td>Stima di interventi e fatturato futuri</td></tr></table>
+<p style="text-align:center;color:#5B6B7E;margin-top:30px">Fine del manuale — Softline Cloud</p>
+</body></html>

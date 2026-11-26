@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration>
+  <system.webServer>
+    <!-- PROTEZIONE DATABASE su IIS (Aruba) - da mettere nella stessa cartella di assistenza.db -->
+    <!-- Anche se ora vedi gia 404.3, questo rende il blocco intenzionale e non dipendente dalla configurazione MIME -->
+    <security>
+      <requestFiltering>
+        <fileExtensions>
+          <add fileExtension=".db" allowed="false" />
+          <add fileExtension=".sqlite" allowed="false" />
+          <add fileExtension=".sqlite3" allowed="false" />
+          <add fileExtension=".bak" allowed="false" />
+          <add fileExtension=".sql" allowed="false" />
+          <add fileExtension=".log" allowed="false" />
+        </fileExtensions>
+        <hiddenSegments>
+          <add segment="data" />
+        </hiddenSegments>
+      </requestFiltering>
+    </security>
+    <!-- Vieta listing cartella -->
+    <directoryBrowse enabled="false" />
+  </system.webServer>
+</configuration>

@@ -1,0 +1,45 @@
+# =======================================================
+# .htaccess - URL PULITI - SOFTLINE CLOUD
+# =======================================================
+RewriteEngine On
+RewriteBase /
+
+# 1. Non toccare file e cartelle esistenti
+RewriteCond %{REQUEST_FILENAME} -f [OR]
+RewriteCond %{REQUEST_FILENAME} -d
+RewriteRule ^ - [L]
+
+# 2. Maschere principali
+RewriteRule ^login/?$ login.php [L,QSA]
+RewriteRule ^logout/?$ logout.php [L,QSA]
+RewriteRule ^app/?$ index.php [L,QSA]
+RewriteRule ^gestionale/?$ index.php [L,QSA]
+
+# 3. Menu - URL puliti
+RewriteRule ^calendario/?$ calendario.php [L,QSA]
+RewriteRule ^dashboard/?$ dashboard.php [L,QSA]
+RewriteRule ^clienti/?$ clienti.php [L,QSA]
+RewriteRule ^form_asset/?$ form_asset.php [L,QSA]
+RewriteRule ^ARTICOLI/?$ ARTICOLI.php [L,QSA]
+RewriteRule ^chatbox/?$ chatbox.php [L,QSA]
+RewriteRule ^Report_Dashboard/?$ Report_Dashboard.php [L,QSA]
+RewriteRule ^Report_Grafici/?$ Report_Grafici.php [L,QSA]
+RewriteRule ^Report_Avanzato/?$ Report_Avanzato.php [L,QSA]
+RewriteRule ^Report_asset_interventi/?$ Report_asset_interventi.php [L,QSA]
+RewriteRule ^PrevisioneClienteService/?$ PrevisioneClienteService.php [L,QSA]
+RewriteRule ^configurazione/?$ configurazione.php [L,QSA]
+RewriteRule ^gestione_db/?$ gestione_db.php [L,QSA]
+RewriteRule ^gestione_menu_mobile/?$ gestione_menu_mobile.php [L,QSA]
+RewriteRule ^esporta_excel/?$ esporta_excel.php [L,QSA]
+RewriteRule ^manuale/?$ manuale.html [L,QSA]
+
+# 4. Fallback generico
+RewriteCond %{DOCUMENT_ROOT}/$1.php -f
+RewriteRule ^([a-zA-Z0-9_-]+)/?$ $1.php [L,QSA]
+
+# 5. Sicurezza
+<FilesMatch "^(db\.php|\.env|assistenza\.db)$">
+  Require all denied
+</FilesMatch>
+
+Options -Indexes
